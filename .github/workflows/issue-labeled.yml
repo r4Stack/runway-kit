@@ -1,0 +1,239 @@
+name: Runway issue trigger delivery
+
+on:
+  workflow_call:
+    inputs:
+      trigger_label:
+        description: Exact GitHub issue label name that triggers a Runway implementation run.
+        required: true
+        type: string
+      receiver_url:
+        description: Private HTTPS URL of the Runway receiver assignment endpoint.
+        required: true
+        type: string
+      receiver_audience:
+        description: Dedicated GitHub Actions OIDC audience for the Runway receiver.
+        required: true
+        type: string
+      tailscale_audience:
+        description: Tailscale workload identity federation audience.
+        required: true
+        type: string
+      tailscale_tags:
+        description: Comma-separated Tailscale tags for the ephemeral runner node.
+        required: true
+        type: string
+    secrets:
+      ts_oauth_client_id:
+        description: Tailscale OIDC federated identity client ID.
+        required: true
+
+permissions:
+  id-token: write
+
+jobs:
+  deliver-assignment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Filter qualifying trigger label
+        id: filter
+        env:
+          EVENT_ACTION: ${{ github.event.action }}
+          EVENT_ISSUE_NUMBER: ${{ github.event.issue.number }}
+          EVENT_LABEL: ${{ github.event.label.name }}
+          TRIGGER_LABEL: ${{ inputs.trigger_label }}
+          RECEIVER_AUDIENCE: ${{ inputs.receiver_audience }}
+          TAILSCALE_AUDIENCE: ${{ inputs.tailscale_audience }}
+        run: |
+          if ! node -e '
+            const { TRIGGER_LABEL: label = "" } = process.env;
+            process.exitCode = label.length > 0 && label === label.trim() && !/[\r\n]/.test(label) ? 0 : 1;
+          '; then
+            echo "qualifies=false" >> "${GITHUB_OUTPUT}"
+            {
+              echo "### Runway Delivery"
+              echo "- **Outcome:** rejected"
+              echo "- **Reason:** invalid configured trigger_label"
+            } >> "${GITHUB_STEP_SUMMARY}"
+            exit 1
+          fi
+
+          if [[ "${EVENT_ACTION}" != "labeled" || ! "${EVENT_ISSUE_NUMBER}" =~ ^[1-9][0-9]*$ || -z "${EVENT_LABEL}" || "${EVENT_LABEL}" != "${TRIGGER_LABEL}" ]]; then
+            echo "qualifies=false" >> "${GITHUB_OUTPUT}"
+            {
+              echo "### Runway Delivery"
+              echo "- **Outcome:** Ignored"
+              echo "- **Reason:** event is not a qualifying trigger label on an issue"
+            } >> "${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
+
+          if ! node -e '
+            const { RECEIVER_AUDIENCE: receiver = "", TAILSCALE_AUDIENCE: tailscale = "" } = process.env;
+            process.exitCode = receiver && tailscale && receiver === receiver.trim()
+              && tailscale === tailscale.trim() && receiver !== tailscale ? 0 : 1;
+          '; then
+            {
+              echo "### Runway Delivery"
+              echo "- **Outcome:** rejected"
+              echo "- **Reason:** Runway and Tailscale require distinct, non-empty OIDC audiences without leading or trailing whitespace"
+            } >> "${GITHUB_STEP_SUMMARY}"
+            exit 1
+          fi
+
+          echo "qualifies=true" >> "${GITHUB_OUTPUT}"
+
+      - name: Join Tailscale as ephemeral node
+        if: steps.filter.outputs.qualifies == 'true'
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c
+        with:
+          oauth-client-id: ${{ secrets.ts_oauth_client_id }}
+          audience: ${{ inputs.tailscale_audience }}
+          tags: ${{ inputs.tailscale_tags }}
+
+      - name: Deliver authenticated assignment to Runway receiver
+        id: deliver
+        if: steps.filter.outputs.qualifies == 'true'
+        env:
+          EVENT_ISSUE_NUMBER: ${{ github.event.issue.number }}
+          EVENT_LABEL: ${{ github.event.label.name }}
+          RECEIVER_URL: ${{ inputs.receiver_url }}
+          RECEIVER_AUDIENCE: ${{ inputs.receiver_audience }}
+        run: |
+          set +x
+          summary_written=false
+          resp_file=""
+          write_summary() {
+            local outcome="$1"
+            local reason="$2"
+            local http_status="${3:-}"
+            local event_id="${4:-}"
+            local run_id="${5:-}"
+            local implementation_id="${6:-}"
+            local thread_url="${7:-}"
+            outcome="$(printf '%s' "${outcome}" | tr -d '\r\n')"
+            reason="$(printf '%s' "${reason}" | tr -d '\r\n')"
+            event_id="$(printf '%s' "${event_id}" | tr -d '\r\n')"
+            run_id="$(printf '%s' "${run_id}" | tr -d '\r\n')"
+            {
+              echo "### Runway Delivery"
+              if [[ -n "${http_status}" ]]; then
+                echo "- **HTTP status:** ${http_status}"
+              fi
+              echo "- **Outcome:** ${outcome}"
+              echo "- **Reason:** ${reason}"
+              if [[ -n "${EVENT_ISSUE_NUMBER:-}" ]]; then
+                echo "- **Issue:** #${EVENT_ISSUE_NUMBER}"
+              fi
+              if [[ -n "${event_id}" && "${event_id}" != "0" ]]; then
+                echo "- **Assignment event ID:** ${event_id}"
+              fi
+              if [[ -n "${run_id}" && "${run_id}" != "0" ]]; then
+                echo "- **Workflow run ID:** ${run_id}"
+              fi
+              if [[ -n "${implementation_id}" && "${implementation_id}" != "0" ]]; then
+                echo "- **Implementation run:** ${implementation_id}"
+              fi
+              if [[ -n "${thread_url}" ]]; then
+                echo "- [Open implementation thread](${thread_url})"
+              fi
+            } >> "${GITHUB_STEP_SUMMARY}"
+            summary_written=true
+          }
+          cleanup() {
+            local rc=$?
+            if [[ -n "${resp_file}" ]]; then
+              rm -f "${resp_file}"
+            fi
+            unset oidc_token oidc_response
+            if [[ "${rc}" -ne 0 && "${summary_written}" != "true" ]]; then
+              write_summary "error" "delivery_transport_or_oidc_failed"
+            fi
+          }
+          trap cleanup EXIT
+
+          if [[ "${RECEIVER_URL}" != https://* ]]; then
+            write_summary "rejected" "receiver_url must use HTTPS"
+            exit 1
+          fi
+
+          if [[ ! "${EVENT_ISSUE_NUMBER}" =~ ^[1-9][0-9]*$ ]] || ! node -e '
+            const { EVENT_LABEL: label = "" } = process.env;
+            process.exitCode = label.length > 0 && label === label.trim() && !/[\r\n]/.test(label) ? 0 : 1;
+          '; then
+            write_summary "rejected" "invalid issue or trigger label"
+            exit 1
+          fi
+
+          if [[ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" || -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]]; then
+            write_summary "rejected" "missing GitHub Actions OIDC request environment"
+            exit 1
+          fi
+
+          encoded_audience="$(jq -rn --arg aud "${RECEIVER_AUDIENCE}" '$aud | @uri')"
+          sep='&'
+          if [[ "${ACTIONS_ID_TOKEN_REQUEST_URL}" != *\?* ]]; then
+            sep='?'
+          fi
+
+          oidc_response="$(
+            printf 'header = "Authorization: Bearer %s"\n' "${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+              | curl --silent --show-error --fail --max-time 15 \
+                --proto '=https' --tlsv1.2 \
+                --config - \
+                "${ACTIONS_ID_TOKEN_REQUEST_URL}${sep}audience=${encoded_audience}"
+          )"
+          oidc_token="$(printf '%s' "${oidc_response}" | jq -er '.value')"
+          unset oidc_response
+
+          payload="$(
+            jq -cn \
+              --argjson issueNumber "${EVENT_ISSUE_NUMBER}" \
+              --arg label "${EVENT_LABEL}" \
+              '{ issueNumber: $issueNumber, label: $label }'
+          )"
+
+          resp_file="$(mktemp)"
+
+          http_status="$(
+            printf 'header = "Authorization: Bearer %s"\n' "${oidc_token}" \
+              | curl --silent --show-error --max-time 120 \
+                --proto '=https' --tlsv1.2 \
+                --config - \
+                -H 'Content-Type: application/json' \
+                --request POST \
+                --data "${payload}" \
+                --output "${resp_file}" \
+                --write-out '%{http_code}' \
+                "${RECEIVER_URL}"
+          )"
+          unset oidc_token
+
+          if ! summary_fields="$(jq -ers --arg status "${http_status}" '
+            if length != 1 then error("expected one response") else .[0] end
+            | . as $response
+            | if $status == "202" and .outcome == "accepted" and (.reason | IN("verified", "launch_verified", "launch_in_progress"))
+                and (.correlation.assignmentEventId | type == "number" and . > 0 and . == floor)
+                and (.correlation.workflowRunId | strings | test("\\A[1-9][0-9]*\\z")) then
+                [.outcome, .reason, .correlation.assignmentEventId, .correlation.workflowRunId]
+              elif ($status | test("^[45][0-9]{2}$"))
+                and (.outcome | IN("rejected", "ignored", "blocked", "busy", "error"))
+                and (.reason | strings | test("\\A[a-z][a-z0-9_]{0,63}\\z")) then
+                [.outcome, .reason, ((.correlation.assignmentEventId | numbers | select(. > 0 and . == floor)) // 0), ((.correlation.workflowRunId | strings | select(test("\\A[1-9][0-9]*\\z"))) // "0")]
+              else error("invalid receiver response") end
+            | [
+                ($response.run.id // "0" | strings | select(. == "0" or test("\\A[1-9][0-9]*:[1-9][0-9]*:[1-9][0-9]*\\z"))),
+                ($response.run.threadUrl // "" | strings | select(. == "" or test("\\Ahttps://app\\.t3\\.codes/threads/[A-Za-z0-9%/_:.-]+\\z")))
+              ] as $run
+            | if ($run | length) == 2 then . + $run else error("invalid run reference") end
+            | @tsv
+          ' "${resp_file}" 2>/dev/null)"; then
+            write_summary "error" "invalid_receiver_response" "${http_status}"
+            exit 1
+          fi
+          IFS=$'\t' read -r outcome reason assignment_event_id workflow_run_id implementation_id thread_url <<< "${summary_fields}"
+
+          write_summary "${outcome}" "${reason}" "${http_status}" "${assignment_event_id}" "${workflow_run_id}" "${implementation_id}" "${thread_url}"
+
+          [[ "${outcome}" == "accepted" ]]
