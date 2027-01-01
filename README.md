@@ -14,7 +14,7 @@ The Runway kit provides a reusable GitHub Actions workflow, and the `runway-impl
 Runway runs start in a fresh worktree, so the skills must be committed to the repository. Run this in the repository:
 
 ```sh
-npx skills@latest add "r4Stack/runway-kit#v0.2.0" --skill runway-implement runway-setup -a codex claude-code
+npx skills@latest add "r4Stack/runway-kit#v0.3.0" --skill runway-implement runway-setup -a codex claude-code
 ```
 
 This installs the skills for both Codex and Claude Code. Runway's own runs use Codex. Then run `$runway-setup` in Codex or `/runway-setup` in Claude Code. It asks before changing anything you already have, and it:
