@@ -5,7 +5,7 @@ description: Implement one GitHub issue using Runway defaults or optional checko
 
 # Runway implementation
 
-Invoke with `$runway-implement #123` in the target repository or pass `OWNER/REPO issue #123` explicitly. For manual runs, add `worktree=false` to use the current checkout, `base=release/1.x` to target another branch, or both.
+Invoke with `$runway-implement #123` in Codex or `/runway-implement #123` in Claude Code, in the target repository, or pass `OWNER/REPO issue #123` explicitly. For manual runs, add `worktree=false` to use the current checkout, `base=release/1.x` to target another branch, or both.
 
 ## Prepare
 
@@ -14,7 +14,7 @@ Invoke with `$runway-implement #123` in the target repository or pass `OWNER/REP
 - For a manual run, identify the target repository's remote default branch and pin its fetched commit as the configuration commit. Read `.r4-runway/config.yaml` from that commit, even when an override is supplied. Require integer `version: 1` and an explicit `baseBranch`. Treat missing, malformed, duplicate, unknown, or unsupported configuration as a blocker.
 - Use the configured `baseBranch` unless the user supplies `base` for a manual run. Resolve the selected branch on the same remote and pin its commit for implementation and review. When the selected branch is the default branch, reuse the configuration commit. Report an unavailable selected branch as a blocker, and use the resolved branch as the PR base.
 - Use a separate Git worktree by default for manual runs, named with the project/repository name and issue number (for example, `<repo>-issue-123`). With `worktree=false`, use the current checkout if it is clean. In either case, start an issue branch such as `runway/issue-123` at the pinned base. Resume an existing branch only when it belongs to this run and uses the same base. Preserve existing branches and work.
-- Load the `implement`, `tdd`, `code-review`, and `pr` skills committed in the repository. If any of them is missing, report a blocker before implementing.
+- Confirm the `implement`, `tdd`, `code-review`, `pr`, and `codebase-design` skills are committed in the repository. If any of them is missing, report a blocker before implementing and point to the `runway-setup` skill. Load the first four by reading `.agents/skills/<name>/SKILL.md`, and `codebase-design` when `tdd` calls for it. Use these committed copies wherever one skill calls another, not a built-in skill with the same name.
 
 ## Implement and review
 

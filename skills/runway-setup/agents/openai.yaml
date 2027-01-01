@@ -1,0 +1,5 @@
+interface:
+  display_name: "Runway Setup"
+  short_description: "Prepare a repo for Runway"
+policy:
+  allow_implicit_invocation: false
