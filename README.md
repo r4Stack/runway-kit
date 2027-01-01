@@ -1,6 +1,6 @@
 # Runway kit
 
-The Runway kit provides a reusable GitHub Actions workflow, the `runway-implement` skill, and a lockfile for its four companion skills. It only works with a private Runway receiver and an execution host. An **Authorized requester** adds the **Trigger label** to an issue in an **Enrolled repository** to request an **Implementation run**.
+The Runway kit provides a reusable GitHub Actions workflow, and the `runway-implement` skill. It only works with a private Runway receiver and an execution host. An **Authorized requester** adds the **Trigger label** to an issue in an **Enrolled repository** to request an **Implementation run**.
 
 ## Set up a repository
 
@@ -9,27 +9,20 @@ The Runway kit provides a reusable GitHub Actions workflow, the `runway-implemen
 3. Copy [the caller workflow](examples/consumer-workflow.yml) to `.github/workflows/runway-assignment.yml` on the default branch. In `uses`, replace `REPLACE_WITH_FULL_40_CHAR_COMMIT_SHA` with the full kit commit SHA. Set the Actions variables and secret named in the caller to the values supplied by your operator.
 4. Have the operator set `approvedWorkflowPath` to `r4Stack/runway-kit/.github/workflows/issue-labeled.yml` and `approvedWorkflowSha` to the same full SHA. The receiver checks that exact reference. Release tags can help find commits, but the caller and enrollment must use a full commit SHA.
 
-## Install skills on the execution host
+## Add the skills to the repository
 
-Set `kit_sha` to the full commit SHA of the approved release before cloning and checking it out on the execution host.
+Runway runs start in a fresh worktree, so the skills must be committed to the repository. `runway-implement` loads `implement`, `tdd`, `code-review`, and `pr` from [`mattpocock/skills`](https://github.com/mattpocock/skills). Run these in the repository:
 
 ```sh
-git clone https://github.com/r4Stack/runway-kit.git runway-kit &&
-  approved_commit=$(git -C runway-kit rev-parse --verify --end-of-options "${kit_sha}^{commit}") &&
-  test "$approved_commit" = "$kit_sha" &&
-  git -C runway-kit checkout --detach "$approved_commit" &&
-  (cd runway-kit && npx skills@1.13.1 install --frozen-lockfile)
+npx skills@latest add "r4Stack/runway-kit#v0.1.0" --skill runway-implement -a codex
+npx skills@latest add "mattpocock/skills#558baad362af1352fb24c7998d758ba15ed8d581" --skill implement tdd code-review pr -a codex
 ```
 
-The last command restores `implement`, `tdd`, `code-review`, and `pr` from [skills-lock.json](skills-lock.json) to `.agents/skills/` in the kit checkout and fails if the restored content differs from the lockfile.
-
-Link [`skills/runway-implement`](skills/runway-implement/) and the four restored directories from `.agents/skills/` into the execution agent's shared skill directory on the host. Keep the checkout accessible to the agent and verify it can discover all five skills.
+Runway is tested with that `mattpocock/skills` commit. If the repository already has these four skills, keep its versions and skip the second command. Commit `.agents/skills/` and `skills-lock.json`.
 
 ## Upgrade
 
-Read the release notes and apply any required receiver or host updates first. Follow the [pinning instructions](#set-up-a-repository) to update the caller and enrollment for one repository at a time. Verify a disposable issue triggers an Implementation run before moving on to the next repository. To upgrade the host's shared skills, repeat the frozen install in a separate checkout of the new release and switch all five links together.
-
-Upstream skill updates require a reviewed lockfile change and a bump to [VERSION](VERSION).
+Read the release notes and apply any required receiver or host updates first. Follow the [pinning instructions](#set-up-a-repository) to update the caller and enrollment for one repository at a time. Verify a disposable issue triggers an Implementation run before moving on to the next repository. To upgrade `runway-implement`, run its `add` command with the new SHA and commit the result.
 
 ## License and security
 
