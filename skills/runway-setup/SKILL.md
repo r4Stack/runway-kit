@@ -55,6 +55,7 @@ Done when both docs exist and the user has answered each offer that applied.
 
 - List the skills you installed, upgraded, and kept. For each kept skill, give its recorded commit, if any, and say if it has local edits or differs from the tested commit.
 - Say what you configured and which offers the user declined.
+- Note whether the target branch (`baseBranch` from `.r4-runway/config.yaml`, or the remote default branch if that file does not exist yet) is protected or unprotected (check with `gh api repos/<owner>/<repo>/branches/<branch> --jq .protected` when available; do not block if it is unprotected or the check is refused by the GitHub plan). If it is unprotected, note that GitHub does not block direct pushes or merges with failing checks, and that Runway requires at least one reported check on the current head with every check succeeded or skipped.
 
 ## 5. Offer a pull request
 

@@ -5,7 +5,7 @@ The Runway kit provides a reusable GitHub Actions workflow, and the `runway-impl
 ## Set up a repository
 
 1. Work with your Runway operator to enroll the repository, choose the Trigger label and authorized requesters, and obtain the approved kit release's full 40-character commit SHA and workflow settings.
-2. Copy [the example config](examples/config.yaml) to `.r4-runway/config.yaml` on the repository's protected default branch. Set `baseBranch` to the protected branch where Runway should open draft PRs and configure required CI checks there.
+2. Copy [the example config](examples/config.yaml) to `.r4-runway/config.yaml` on the repository's default branch. Set `baseBranch` to the branch where Runway should open draft PRs and configure CI checks there. Branch protection is optional: on a protected branch, CI passes only when the required checks pass; on an unprotected branch, CI passes only when at least one check is reported on the current head and every reported check has succeeded or was skipped (no checks is `missing`). Without protection, GitHub does not block direct pushes or merges with failing checks.
 3. Copy [the caller workflow](examples/consumer-workflow.yml) to `.github/workflows/runway-assignment.yml` on the default branch. In `uses`, replace `REPLACE_WITH_FULL_40_CHAR_COMMIT_SHA` with the full kit commit SHA. Set the Actions variables and secret named in the caller to the values supplied by your operator.
 4. Have the operator set `approvedWorkflowPath` to `r4Stack/runway-kit/.github/workflows/issue-labeled.yml` and `approvedWorkflowSha` to the same full SHA. The receiver checks that exact reference. Release tags can help find commits, but the caller and enrollment must use a full commit SHA.
 
@@ -14,7 +14,7 @@ The Runway kit provides a reusable GitHub Actions workflow, and the `runway-impl
 Runway runs start in a fresh worktree, so the skills must be committed to the repository. Run this in the repository:
 
 ```sh
-npx skills@latest add "r4Stack/runway-kit#v0.3.0" --skill runway-implement runway-setup -a codex claude-code
+npx skills@latest add "r4Stack/runway-kit#v0.4.0" --skill runway-implement runway-setup -a codex claude-code
 ```
 
 This installs the skills for both Codex and Claude Code. Runway's own runs use Codex. Then run `$runway-setup` in Codex or `/runway-setup` in Claude Code. It asks before changing anything you already have, and it:
